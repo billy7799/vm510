@@ -1,0 +1,14 @@
+[Unit]
+Description=Open WebUI LAN reverse proxy
+Wants=open-webui.service
+After=open-webui.service
+
+[Service]
+ExecStart=%h/.local/opt/open-webui-lan/caddy run --config %h/.config/open-webui-lan/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

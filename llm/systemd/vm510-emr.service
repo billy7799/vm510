@@ -1,0 +1,15 @@
+[Unit]
+Description=VM510 clinical transcript and EMR draft viewer
+After=ollama.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/vm510-emr-app
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/.local/share/uv/tools/open-webui/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8091 --no-access-log
+Restart=on-failure
+RestartSec=4
+UMask=0077
+
+[Install]
+WantedBy=default.target

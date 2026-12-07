@@ -1,0 +1,15 @@
+[Unit]
+Description=VM510 local recording and Korean transcription UI
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/vm510-dictation-app
+Environment=HF_HUB_OFFLINE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/.local/share/uv/tools/open-webui/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8090 --no-access-log
+Restart=on-failure
+RestartSec=4
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VM510 진료기록</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="device">ONYX ACCEL-VM510</div>
+        <h1>진료기록 조회</h1>
+        <p>녹음에서 변환된 진료기록과 STT 원문을 함께 확인하세요.</p>
+      </div>
+      <div class="summary" aria-label="진료기록 집계">
+        <div><span id="draftCount">–</span>구조화 초안</div>
+        <div><span id="queueCount">–</span>처리 대기</div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="panel left" aria-labelledby="listTitle">
+        <h2 id="listTitle">기록 목록</h2>
+        <label for="search">기록 검색</label>
+        <input id="search" type="search" placeholder="주호소, 환자 정보, 전사 내용">
+        <p id="listMessage" role="status">기록을 불러오는 중입니다.</p>
+        <ul id="visitList"></ul>
+      </section>
+
+      <section class="panel right" aria-labelledby="detailTitle">
+        <div class="visit-header">
+          <div>
+            <h2 id="detailTitle">기록 상세</h2>
+            <p id="visitMeta"></p>
+          </div>
+          <span id="visitStatus" class="badge" hidden></span>
+        </div>
+        <p id="hint">목록에서 기록을 선택하세요.</p>
+        <div id="visitData" hidden>
+          <p id="visitMessage" role="status" hidden></p>
+          <div id="clinical" hidden>
+            <div class="patient">
+              <h3>환자 정보</h3>
+              <p id="field-patient"></p>
+            </div>
+            <div class="chart">
+              <div><h3>주호소</h3><p id="field-complaint"></p></div>
+              <div><h3>증상과 경과</h3><p id="field-subjective"></p></div>
+              <div><h3>활력징후 · 진찰 · 검사</h3><p id="field-objective"></p></div>
+              <div><h3>복용약과 알레르기</h3><p id="field-medications"></p></div>
+              <div><h3>평가</h3><p id="field-assessment"></p></div>
+              <div><h3>계획과 추적</h3><p id="field-plan"></p></div>
+            </div>
+          </div>
+          <details id="originalPanel">
+            <summary>STT 원문 보기</summary>
+            <p id="original"></p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

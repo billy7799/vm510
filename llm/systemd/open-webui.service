@@ -1,0 +1,19 @@
+[Unit]
+Description=Open WebUI for the local Ollama server
+Wants=ollama.service
+After=ollama.service
+
+[Service]
+ExecStart=%h/.local/bin/open-webui serve --host 127.0.0.1 --port 8080
+Environment=DATA_DIR=%h/.local/share/open-webui
+Environment=OLLAMA_BASE_URL=http://127.0.0.1:11434
+Environment=ENABLE_OPENAI_API=false
+Environment=DEFAULT_MODELS=qwen3:8b
+Environment=OFFLINE_MODE=true
+WorkingDirectory=%h/.local/share/open-webui
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

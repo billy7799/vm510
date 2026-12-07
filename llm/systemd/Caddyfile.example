@@ -1,0 +1,16 @@
+{
+    admin off
+}
+
+http://VM510_LAN_IP:8080 {
+    bind VM510_LAN_IP
+
+    @lan remote_ip ALLOWED_LAN_CIDR
+    handle @lan {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    handle {
+        respond "Forbidden" 403
+    }
+}

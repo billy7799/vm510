@@ -1,0 +1,13 @@
+[Unit]
+Description=VM510 local Korean speech synthesis
+
+[Service]
+Type=simple
+Environment=HF_HUB_OFFLINE=1
+ExecStart=%h/.local/share/vm510-korean-tts/venv/bin/python -u %h/.local/share/vm510-korean-tts/server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

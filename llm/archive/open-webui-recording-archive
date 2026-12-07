@@ -1,0 +1,127 @@
+#!/usr/bin/python3
+import datetime
+import json
+import logging
+import os
+import re
+import shutil
+import stat
+import tempfile
+import time
+from pathlib import Path
+
+SOURCE = Path.home() / ".local/share/open-webui/cache/audio/transcriptions"
+ARCHIVE = Path.home() / "VM510_Recordings"
+UPLOAD_NAME = re.compile(
+    r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.(?:webm|ogg|opus|wav|mp3|m4a|mp4|aac|flac|oga|weba|mpeg|mpga)"
+)
+SCAN_SECONDS = 2
+
+def archive_recording(source, initial, target):
+    target.parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".recording-", delete=False) as temporary:
+        pending = Path(temporary.name)
+        try:
+            with source.open("rb") as audio:
+                shutil.copyfileobj(audio, temporary)
+            temporary.flush()
+            final = source.stat(follow_symlinks=False)
+            if (initial.st_ino, initial.st_size, initial.st_mtime_ns) != (
+                final.st_ino, final.st_size, final.st_mtime_ns
+            ):
+                return
+            os.fsync(temporary.fileno())
+            os.replace(pending, target)
+            logging.info("Archived %s (%d bytes)", target.name, final.st_size)
+        finally:
+            pending.unlink(missing_ok=True)
+
+def transcript_metadata(recording):
+    for stem in (recording.stem, recording.stem + "_compressed"):
+        whole = SOURCE / (stem + ".json")
+        if whole.is_file():
+            return [whole]
+
+        parts = []
+        for candidate in SOURCE.glob(stem + "_chunk_*"):
+            index = candidate.stem.removeprefix(stem + "_chunk_")
+            if not index.isdecimal():
+                continue
+            if candidate.suffix != ".json":
+                return []
+            parts.append((int(index), candidate))
+        parts.sort()
+        if parts and [index for index, _ in parts] == list(range(len(parts))):
+            return [path for _, path in parts]
+    return []
+
+
+def archive_transcript(recording, target, complete_before):
+    metadata = transcript_metadata(recording)
+    if not metadata:
+        return
+
+    mtimes = [path.stat().st_mtime_ns for path in metadata]
+    newest = max(mtimes)
+    if newest > complete_before or (target.exists() and target.stat().st_mtime_ns >= newest):
+        return
+
+    try:
+        items = [json.loads(path.read_text(encoding="utf-8")) for path in metadata]
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return
+
+    if any(not isinstance(item, dict) or not isinstance(item.get("text"), str) for item in items):
+        return
+    if mtimes != [path.stat().st_mtime_ns for path in metadata]:
+        return
+
+    text = " ".join(item["text"].strip() for item in items if item["text"].strip())
+    if not text:
+        return
+
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=target.parent, prefix=".transcript-", delete=False
+    ) as handle:
+        pending = Path(handle.name)
+        try:
+            handle.write(text + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(pending, target)
+            logging.info("Archived STT transcript %s", target.name)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def main():
+    os.umask(0o077)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    cutoff = (ARCHIVE / ".archive-start").stat().st_mtime_ns
+    while True:
+        complete_before = time.time_ns() - SCAN_SECONDS * 1_000_000_000
+        for source in SOURCE.iterdir() if SOURCE.is_dir() else ():
+            if not UPLOAD_NAME.fullmatch(source.name):
+                continue
+            try:
+                info = source.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                    continue
+                if not cutoff <= info.st_mtime_ns <= complete_before:
+                    continue
+                recorded = datetime.datetime.fromtimestamp(info.st_mtime)
+                target = ARCHIVE / recorded.strftime("%Y-%m-%d") / (
+                    recorded.strftime("%H%M%S") + "_" + source.name
+                )
+                if not target.exists():
+                    archive_recording(source, info, target)
+                if target.exists():
+                    archive_transcript(source, target.with_suffix(".txt"), complete_before)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                logging.exception("Could not archive recording %s", source.name)
+        time.sleep(SCAN_SECONDS)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, "Noto Sans CJK KR", sans-serif;
+  color: #162735;
+  background: #ecf1f2;
+  --muted: #4d6371;
+  --line: #d5e0e2;
+  --accent: #075d55;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.workspace { max-width: 1060px; margin: auto; padding: 48px 28px 64px; }
+header { margin-bottom: 26px; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; margin: 6px 0 12px; }
+h2 { font-size: 1.13rem; margin: 0 0 8px; }
+h3 { font-size: 1rem; margin: 26px 0 10px; }
+p { color: var(--muted); margin: 0; line-height: 1.6; }
+.machine { color: var(--accent); font-size: .8rem; font-weight: 750; letter-spacing: .08em; }
+.recorder, .panel { background: white; border: 1px solid var(--line); border-radius: 14px; padding: 23px; }
+.recorder { display: flex; gap: 20px; align-items: center; margin-bottom: 18px; }
+.record-info { flex: 1; }
+#clock { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+button, .actions a { font: inherit; border-radius: 8px; padding: 10px 13px; cursor: pointer; }
+#recordButton { background: var(--accent); border: 1px solid var(--accent); color: white; font-weight: 750; }
+#recordButton.recording { background: #a5303b; border-color: #a5303b; }
+button:disabled { opacity: .55; cursor: wait; }
+.library { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(0, 1.45fr); gap: 18px; }
+.panel { min-height: 250px; }
+#recordings { list-style: none; margin: 12px 0 0; padding: 0; }
+#recordings li + li { border-top: 1px solid var(--line); }
+#recordings button {
+  width: 100%; background: white; border: 1px solid transparent; text-align: left;
+  color: inherit; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
+}
+#recordings button:hover, #recordings button[aria-pressed="true"] {
+  background: #edf7f4; border-color: #b5d7cf;
+}
+#recordings small { color: var(--muted); }
+audio { width: 100%; margin: 12px 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions a, #retryButton { border: 1px solid var(--line); color: var(--accent); background: white; text-decoration: none; }
+.actions a:hover, #retryButton:hover { background: #edf7f4; }
+#transcript { white-space: pre-wrap; overflow-wrap: anywhere; color: #162735; }
+:focus-visible { outline: 3px solid #247c70; outline-offset: 3px; }
+@media (max-width: 680px) {
+  .workspace { padding: 28px 16px; }
+  .library { grid-template-columns: 1fr; }
+  .recorder { flex-wrap: wrap; gap: 12px; }
+}
