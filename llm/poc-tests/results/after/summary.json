@@ -1,0 +1,18 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct + LoRA Q4_K_M",
+  "examples": 15,
+  "correct_fields": {
+    "model": {
+      "title": 15,
+      "prescription_status": 15,
+      "check_items": 12
+    },
+    "rules": {
+      "title": 15,
+      "prescription_status": 15,
+      "check_items": 15
+    }
+  },
+  "db_json_agreement": 15,
+  "seconds": 42.73
+}
