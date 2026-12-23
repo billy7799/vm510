@@ -51,3 +51,12 @@ summary { cursor: pointer; font-weight: 650; color: var(--accent); }
   header { align-items: start; flex-direction: column; }
   .workspace, .chart { grid-template-columns: 1fr; }
 }
+.review { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+#reviewCandidates label { display: flex; gap: 10px; padding: 10px 0; align-items: start; }
+#reviewCandidates input { width: auto; margin: 4px 0 0; }
+#reviewCandidates strong, #reviewCandidates small { display: block; overflow-wrap: anywhere; }
+#reviewCandidates small { color: var(--muted); margin-top: 4px; }
+.review-save { font: inherit; color: white; background: var(--accent); border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.review-save:disabled { opacity: .6; cursor: wait; }
+#proofread { white-space: pre-wrap; margin-top: 8px; }
+#proofreadDownload { display: inline-block; color: var(--accent); margin-top: 6px; }
