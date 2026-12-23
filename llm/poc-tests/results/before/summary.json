@@ -1,0 +1,18 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct Q4_K_M",
+  "examples": 15,
+  "correct_fields": {
+    "model": {
+      "title": 7,
+      "prescription_status": 12,
+      "check_items": 4
+    },
+    "rules": {
+      "title": 15,
+      "prescription_status": 15,
+      "check_items": 15
+    }
+  },
+  "db_json_agreement": 15,
+  "seconds": 60.56
+}
