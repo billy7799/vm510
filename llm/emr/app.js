@@ -8,6 +8,7 @@ let selected = null;
 let currentVersion = "";
 let detailVersion = "";
 let requestIndex = 0;
+let visitReview = null;
 
 async function get(path) {
   const response = await fetch(path);
@@ -57,7 +58,7 @@ async function select(id) {
 
   const latest = await get("/api/visits/" + id);
   if (id !== selected) return;
-  const version = [id, latest.status, latest.checked_at, latest.attempts].join(":");
+  const version = [id, latest.status, latest.checked_at, latest.attempts, latest.review?.updated_at].join(":");
   if (version === detailVersion) return;
   if (!detailVersion.startsWith(id + ":")) $("originalPanel").open = false;
   detailVersion = version;
@@ -69,6 +70,7 @@ async function select(id) {
   $("clinical").hidden = latest.status !== "draft";
   for (const key of fields) $("field-" + key).textContent = latest[key] || "미기재";
   $("original").textContent = latest.original;
+  renderReview(latest);
   const message = $("visitMessage");
   message.hidden = latest.status === "draft";
   message.textContent = {
@@ -77,6 +79,74 @@ async function select(id) {
     failed: "자동 구조화를 완료하지 못했습니다. 아래에서 원문을 확인할 수 있습니다.",
   }[latest.status] || "";
 }
+
+function renderReview(visit) {
+  const review = visit.review;
+  visitReview = review ? { ...review, id: visit.id } : null;
+  const status = $("reviewStatus");
+  const form = $("reviewForm");
+  $("proofreadPanel").hidden = !review?.corrected;
+  $("proofread").textContent = review?.corrected || "";
+  $("proofreadDownload").href = "/api/visits/" + visit.id + "/proofread.txt";
+  form.hidden = !review?.candidates.length;
+  if (!review) {
+    $("reviewCandidates").replaceChildren();
+    status.textContent = "의학용어 감수 대기 중입니다.";
+    return;
+  }
+
+  const rows = document.createDocumentFragment();
+  for (const candidate of review.candidates) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "chosen";
+    input.value = candidate.id;
+    input.checked = review.selected.includes(candidate.id);
+    input.disabled = visit.status === "pending";
+    const text = document.createElement("span");
+    const terms = document.createElement("strong");
+    terms.textContent = candidate.before + " → " + candidate.after;
+    const context = document.createElement("small");
+    context.textContent = candidate.context;
+    text.append(terms, context);
+    label.append(input, text);
+    rows.append(label);
+  }
+  $("reviewCandidates").replaceChildren(rows);
+  form.querySelector("button").disabled = visit.status === "pending";
+  status.textContent = visit.status === "pending" && review.corrected
+    ? "감수 반영본으로 초안을 다시 만들고 있습니다."
+    : review.candidates.length
+      ? "원문 문맥을 확인한 뒤 반영할 후보를 선택하세요."
+      : "수정 후보가 없습니다.";
+  if (review.state === "glossary") status.textContent += " 용어집으로 검사했습니다.";
+}
+
+$("reviewForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const review = visitReview;
+  if (!review || review.id !== selected) return;
+  const button = event.currentTarget.querySelector("button");
+  const values = new FormData(event.currentTarget).getAll("chosen");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/visits/" + review.id + "/term-review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selected: values, updated_at: review.updated_at }),
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(typeof error.detail === "string" ? error.detail : "감수 결과 저장에 실패했습니다.");
+    }
+    await refresh();
+  } catch (error) {
+    if (selected === review.id) $("reviewStatus").textContent = error.message;
+  } finally {
+    if (visitReview === review) button.disabled = false;
+  }
+});
 
 async function refresh() {
   const query = $("search").value.trim();
