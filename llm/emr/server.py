@@ -11,8 +11,11 @@ from time import time
 from urllib.request import ProxyHandler, Request, build_opener
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from medical_review import REVIEW_PROMPT, REVIEW_SCHEMA, apply, suggestions
 
 os.umask(0o077)
 HOME = Path.home()
@@ -65,6 +68,10 @@ def initialize():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     with connection() as con:
         con.execute("PRAGMA journal_mode=WAL")
+        con.execute("""CREATE TABLE IF NOT EXISTS term_reviews(
+            visit_id INTEGER PRIMARY KEY, candidates TEXT NOT NULL, selected TEXT NOT NULL DEFAULT '[]',
+            corrected TEXT, updated_at TEXT NOT NULL, state TEXT NOT NULL
+        )""")
         con.execute("""CREATE TABLE IF NOT EXISTS visits(
             id INTEGER PRIMARY KEY, source_key TEXT NOT NULL, digest TEXT NOT NULL,
             recorded TEXT NOT NULL, source TEXT NOT NULL, original TEXT NOT NULL,
@@ -123,11 +130,11 @@ def import_sources():
                 continue
 
 
-def extract(raw):
+def ollama_json(raw, system, schema):
     payload = {
-        "model":MODEL, "stream":False, "think":False, "format":SCHEMA,
+        "model":MODEL, "stream":False, "think":False, "format":schema,
         "options":{"temperature":0, "num_predict":2048},
-        "messages":[{"role":"system","content":SYSTEM},
+        "messages":[{"role":"system","content":system},
                     {"role":"user","content":json.dumps({"전사 원문": raw}, ensure_ascii=False)}],
     }
     req = Request("http://127.0.0.1:11434/api/chat",
@@ -135,7 +142,11 @@ def extract(raw):
                   headers={"Content-Type":"application/json"})
     with build_opener(ProxyHandler({})).open(req, timeout=120) as response:
         reply = json.load(response)
-    result = json.loads(reply["message"]["content"])
+    return json.loads(reply["message"]["content"])
+
+
+def extract(raw):
+    result = ollama_json(raw, SYSTEM, SCHEMA)
     if type(result.get("clinical")) is not bool or any(not isinstance(result.get(k),list) for k in FIELDS):
         raise ValueError("Invalid structured response")
     if not result["clinical"]:
@@ -156,13 +167,15 @@ def extract(raw):
 def process_one():
     with connection() as con:
         row = con.execute(
-            "SELECT id,original,attempts FROM visits WHERE status='pending' AND retry_at<=? ORDER BY id LIMIT 1",
+            """SELECT v.id,coalesce(r.corrected,v.original) AS transcript,v.attempts
+               FROM visits v LEFT JOIN term_reviews r ON r.visit_id=v.id
+               WHERE v.status='pending' AND v.retry_at<=? ORDER BY v.id LIMIT 1""",
             (time(),),
         ).fetchone()
     if row is None:
         return False
     try:
-        status, values = extract(row["original"])
+        status, values = extract(row["transcript"])
     except (OSError, ValueError, KeyError, TypeError):
         attempts = row["attempts"] + 1
         with connection() as con:
@@ -179,6 +192,31 @@ def process_one():
     return True
 
 
+def review_one():
+    with connection() as con:
+        row = con.execute("""SELECT v.id,v.original FROM visits v
+            LEFT JOIN term_reviews r ON r.visit_id=v.id
+            WHERE v.status IN ('draft','skipped','failed') AND r.visit_id IS NULL ORDER BY v.id DESC LIMIT 1""").fetchone()
+    if row is None:
+        return False
+    raw = row["original"]
+    state = "ready"
+    try:
+        proposals = ollama_json(raw, REVIEW_PROMPT, REVIEW_SCHEMA)["candidates"]
+        if not isinstance(proposals, list):
+            raise ValueError("Invalid term review")
+    except (OSError, ValueError, KeyError, TypeError):
+        proposals = []
+        state = "glossary"
+    items = suggestions(raw, proposals)
+    with connection() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO term_reviews(visit_id,candidates,updated_at,state) VALUES(?,?,?,?)",
+            (row["id"], json.dumps(items,ensure_ascii=False), datetime.now().astimezone().isoformat(), state),
+        )
+    return True
+
+
 async def import_loop():
     while True:
         await asyncio.to_thread(import_sources)
@@ -187,7 +225,9 @@ async def import_loop():
 
 async def process_loop():
     while True:
-        if not await asyncio.to_thread(process_one):
+        if await asyncio.to_thread(process_one):
+            continue
+        if not await asyncio.to_thread(review_one):
             await asyncio.sleep(2)
 
 
@@ -211,6 +251,10 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1","localhost"
 
 @app.middleware("http")
 async def headers(request, call_next):
+    if request.method == "POST":
+        origin = request.headers.get("origin")
+        if origin is not None and origin != f"{request.url.scheme}://{request.headers.get('host', '')}":
+            return JSONResponse({"detail": "허용되지 않은 요청입니다."}, status_code=403)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
@@ -251,6 +295,53 @@ def visit(identifier: int):
         row = con.execute("""SELECT id,recorded,source,status,patient,complaint,
             subjective,objective,medications,assessment,plan,original,model,checked_at,attempts
             FROM visits WHERE id=?""",(identifier,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "진료기록을 찾을 수 없습니다.")
-    return dict(row)
+        if row is None:
+            raise HTTPException(404, "진료기록을 찾을 수 없습니다.")
+        review = con.execute("SELECT * FROM term_reviews WHERE visit_id=?", (identifier,)).fetchone()
+    result = dict(row)
+    result["review"] = None if review is None else {
+        "candidates": json.loads(review["candidates"]),
+        "selected": json.loads(review["selected"]),
+        "corrected": review["corrected"],
+        "state": review["state"],
+        "updated_at": review["updated_at"],
+    }
+    return result
+
+class TermDecision(BaseModel):
+    selected: list[str] = Field(max_length=20)
+    updated_at: str
+
+
+@app.post("/api/visits/{identifier}/term-review")
+def save_term_review(identifier: int, choice: TermDecision):
+    with connection() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("""SELECT v.original,v.status,r.candidates,r.selected,r.updated_at
+            FROM visits v JOIN term_reviews r ON r.visit_id=v.id WHERE v.id=?""", (identifier,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "감수 결과가 아직 없습니다.")
+        if row["status"] == "pending" or row["updated_at"] != choice.updated_at:
+            raise HTTPException(409, "기록이 갱신됐습니다. 최신 기록에서 다시 확인하세요.")
+        candidates = json.loads(row["candidates"])
+        selected = set(choice.selected)
+        if selected - {item["id"] for item in candidates}:
+            raise HTTPException(400, "감수 후보를 확인할 수 없습니다.")
+        if selected == set(json.loads(row["selected"])):
+            return {"status": row["status"]}
+        corrected = apply(row["original"], candidates, selected) if selected else None
+        con.execute("UPDATE term_reviews SET selected=?,corrected=?,updated_at=? WHERE visit_id=?",
+            (json.dumps(sorted(selected)),corrected,datetime.now().astimezone().isoformat(),identifier))
+        con.execute("UPDATE visits SET status='pending',attempts=0,retry_at=0 WHERE id=?", (identifier,))
+    return {"status":"pending"}
+
+
+@app.get("/api/visits/{identifier}/proofread.txt")
+def download_proofread(identifier: int):
+    with connection() as con:
+        row = con.execute("SELECT corrected FROM term_reviews WHERE visit_id=?", (identifier,)).fetchone()
+    if row is None or row["corrected"] is None:
+        raise HTTPException(404, "반영된 감수 결과가 없습니다.")
+    return PlainTextResponse(row["corrected"] + "\n", headers={
+        "Content-Disposition": f'attachment; filename="visit-{identifier}-proofread.txt"'
+    })
