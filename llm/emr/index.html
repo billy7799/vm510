@@ -55,6 +55,19 @@
               <div><h3>계획과 추적</h3><p id="field-plan"></p></div>
             </div>
           </div>
+          <section class="review" aria-labelledby="reviewTitle">
+            <h3 id="reviewTitle">의학용어 감수</h3>
+            <p id="reviewStatus" role="status"></p>
+            <form id="reviewForm" hidden>
+              <div id="reviewCandidates"></div>
+              <button class="review-save" type="submit">선택한 후보 반영</button>
+            </form>
+            <details id="proofreadPanel" hidden>
+              <summary>감수 반영본 보기</summary>
+              <p id="proofread"></p>
+              <a id="proofreadDownload">감수 TXT 다운로드</a>
+            </details>
+          </section>
           <details id="originalPanel">
             <summary>STT 원문 보기</summary>
             <p id="original"></p>
